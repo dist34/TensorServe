@@ -9,11 +9,12 @@ from app.api.generate import router as generate_router
 from app.api.metrics import router as metrics_router
 from app.api.auth import router as auth_router
 from app.engine.inference_engine import InferenceEngine
-from app.engine.model_loader import ModelLoader
+from app.engine.model_loader import MODEL_NAME, ModelLoader
 from app.engine.request_manager import RequestManager
 from app.api.benchmark import router as benchmark_router
 from app.api.engine import router as engine_router
-from app.auth.database import init_db
+from app.auth.database import get_application_setting, init_db
+from app.engine.model_catalog import MODEL_BY_ID
 
 
 @asynccontextmanager
@@ -28,12 +29,23 @@ async def lifespan(app: FastAPI):
 
     print("Loading model...")
 
-    loader = ModelLoader()
+    configured_model = MODEL_NAME
+    saved_model = get_application_setting("model_name")
+    model_name = saved_model if saved_model in MODEL_BY_ID else configured_model
+
+    loader = ModelLoader(model_name=model_name)
 
     model, tokenizer = loader.load()
 
     app.state.loader = loader
     app.state.model_name = loader.model_name
+    app.state.model_status = "ready"
+    app.state.model_progress = {
+        "stage": "complete",
+        "step": 4,
+        "total_steps": 4,
+        "message": "Model loaded and ready",
+    }
 
     app.state.engine = InferenceEngine(
         model=model,

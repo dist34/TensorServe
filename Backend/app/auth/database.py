@@ -73,8 +73,41 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users (id)
             )
         """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS application_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         
         conn.commit()
+
+
+def get_application_setting(key: str) -> Optional[str]:
+    """Read a persisted application-wide setting."""
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT value FROM application_settings WHERE key = ?",
+            (key,),
+        ).fetchone()
+    return row["value"] if row else None
+
+
+def set_application_setting(key: str, value: str) -> None:
+    """Persist an application-wide setting."""
+    with get_db_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO application_settings (key, value, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (key, value),
+        )
 
 def create_user(email: str, hashed_password: str) -> int:
     """

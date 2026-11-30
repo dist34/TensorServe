@@ -14,6 +14,7 @@ from app.auth.database import (
     get_benchmark_results,
     delete_benchmark_result,
 )
+from app.engine.request_manager import ModelSwitchInProgressError
 
 
 def _throughput_samples(completed_runs: list[dict]) -> list[dict[str, float]]:
@@ -42,15 +43,8 @@ async def benchmark(
     app_request: Request,
     current_user: User = Depends(get_current_user),
 ):
-    engine = app_request.app.state.engine
     request_manager = app_request.app.state.request_manager
     inference_metrics = app_request.app.state.inference_metrics
-
-    runner = BenchmarkRunner(
-        engine=engine,
-        request_manager=request_manager,
-        inference_metrics=inference_metrics,
-    )
 
     config = GenerationConfig(
         max_new_tokens=request.max_new_tokens,
@@ -60,41 +54,53 @@ async def benchmark(
     )
 
     async def event_stream():
-        completed_runs = []
-        async for event in runner.run(
-            prompt=request.prompt,
-            runs=request.runs,
-            config=config,
-        ):
-            if event.get("type") == "benchmark_complete":
-                completed_runs = event.get("results", [])
-                successful_runs = len(completed_runs)
-                total_runs = request.runs
-                result = {
-                    "total_runs": total_runs,
-                    "successful_runs": successful_runs,
-                    "failed_runs": total_runs - successful_runs,
-                    "average_input_tokens": sum(item["input_tokens"] for item in completed_runs) / successful_runs if successful_runs else 0,
-                    "average_output_tokens": sum(item["output_tokens"] for item in completed_runs) / successful_runs if successful_runs else 0,
-                    "average_ttft": sum(item["ttft"] for item in completed_runs) / successful_runs if successful_runs else 0,
-                    "average_generation_time": sum(item["generation_time"] for item in completed_runs) / successful_runs if successful_runs else 0,
-                    "average_tokens_per_second": sum(item["tokens_per_second"] for item in completed_runs) / successful_runs if successful_runs else 0,
-                    "peak_ram_percent": event["peak_ram_percent"],
-                    "peak_ram_used_mb": event["peak_ram_used_mb"],
-                    "peak_gpu_utilization_percent": event["peak_gpu_utilization_percent"],
-                    "peak_gpu_memory_used_mb": event["peak_gpu_memory_used_mb"],
-                    "peak_gpu_temperature_c": event["peak_gpu_temperature_c"],
-                    "peak_gpu_power_usage_w": event["peak_gpu_power_usage_w"],
-                    "throughput_samples": _throughput_samples(completed_runs),
-                    "use_kv_cache": request.use_kv_cache,
-                }
-                new_id = create_benchmark_result(current_user.id, result)
-                # Attach the real DB id to the completion event so the
-                # frontend can use it immediately (instead of a fake
-                # client-side counter) if this run is ever deleted in
-                # the same session, before a page reload.
-                event["id"] = new_id
-            yield json.dumps(event) + "\n"
+        try:
+            request_manager.begin_benchmark()
+        except ModelSwitchInProgressError as error:
+            yield json.dumps({
+                "type": "run_error",
+                "error": str(error),
+            }) + "\n"
+            return
+
+        try:
+            runner = BenchmarkRunner(
+                engine=app_request.app.state.engine,
+                request_manager=request_manager,
+                inference_metrics=inference_metrics,
+            )
+            completed_runs = []
+            async for event in runner.run(
+                prompt=request.prompt,
+                runs=request.runs,
+                config=config,
+            ):
+                if event.get("type") == "benchmark_complete":
+                    completed_runs = event.get("results", [])
+                    successful_runs = len(completed_runs)
+                    total_runs = request.runs
+                    result = {
+                        "total_runs": total_runs,
+                        "successful_runs": successful_runs,
+                        "failed_runs": total_runs - successful_runs,
+                        "average_input_tokens": sum(item["input_tokens"] for item in completed_runs) / successful_runs if successful_runs else 0,
+                        "average_output_tokens": sum(item["output_tokens"] for item in completed_runs) / successful_runs if successful_runs else 0,
+                        "average_ttft": sum(item["ttft"] for item in completed_runs) / successful_runs if successful_runs else 0,
+                        "average_generation_time": sum(item["generation_time"] for item in completed_runs) / successful_runs if successful_runs else 0,
+                        "average_tokens_per_second": sum(item["tokens_per_second"] for item in completed_runs) / successful_runs if successful_runs else 0,
+                        "peak_ram_percent": event["peak_ram_percent"],
+                        "peak_ram_used_mb": event["peak_ram_used_mb"],
+                        "peak_gpu_utilization_percent": event["peak_gpu_utilization_percent"],
+                        "peak_gpu_memory_used_mb": event["peak_gpu_memory_used_mb"],
+                        "peak_gpu_temperature_c": event["peak_gpu_temperature_c"],
+                        "peak_gpu_power_usage_w": event["peak_gpu_power_usage_w"],
+                        "throughput_samples": _throughput_samples(completed_runs),
+                        "use_kv_cache": request.use_kv_cache,
+                    }
+                    event["id"] = create_benchmark_result(current_user.id, result)
+                yield json.dumps(event) + "\n"
+        finally:
+            request_manager.end_benchmark()
 
     return StreamingResponse(
         event_stream(),

@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '@/lib/api-base-url';
+
 export interface ModelInfoResponse {
   model_name: string;
   device?: string;
@@ -5,17 +7,16 @@ export interface ModelInfoResponse {
   backend?: string;
 }
 
-const API_BASE_URL =
-  (import.meta as ImportMeta & {
-    env: { VITE_API_URL?: string; VITE_API_BASE_URL?: string };
-  }).env.VITE_API_URL ||
-  (import.meta as ImportMeta & {
-    env: { VITE_API_URL?: string; VITE_API_BASE_URL?: string };
-  }).env.VITE_API_BASE_URL ||
-  "http://127.0.0.1:8000";
-
 let cachedModelInfo: ModelInfoResponse | null = null;
 let pendingPromise: Promise<ModelInfoResponse> | null = null;
+
+export function updateModelName(modelName: string): void {
+  cachedModelInfo = {
+    ...cachedModelInfo,
+    model_name: modelName,
+    status: "ready",
+  };
+}
 
 export async function getModelInfo(forceRefresh = false): Promise<ModelInfoResponse> {
   if (!forceRefresh && cachedModelInfo) {

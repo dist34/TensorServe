@@ -4,7 +4,10 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from app.engine.request_manager import QueueFullError
+from app.engine.request_manager import (
+    ModelSwitchInProgressError,
+    QueueFullError,
+)
 from app.schemas.generation import (
     GenerationConfig,
     GenerationRequest,
@@ -31,7 +34,6 @@ async def generate(
     app_request: Request,
 ):
 
-    engine = app_request.app.state.engine
     inference_metrics = app_request.app.state.inference_metrics
     request_manager = app_request.app.state.request_manager
 
@@ -49,6 +51,7 @@ async def generate(
         # Wait for permission to use the inference engine.
         await request_manager.acquire()
         acquired = True
+        engine = app_request.app.state.engine
 
         result = await asyncio.to_thread(
             engine.generate,
@@ -71,6 +74,13 @@ async def generate(
         raise HTTPException(
             status_code=503,
             detail="Inference queue is full",
+        )
+
+    except ModelSwitchInProgressError:
+
+        raise HTTPException(
+            status_code=503,
+            detail="The model is being changed; try again shortly",
         )
 
     except TimeoutError:
@@ -107,7 +117,6 @@ async def generate_stream(
     app_request: Request,
 ):
 
-    engine = app_request.app.state.engine
     request_manager = app_request.app.state.request_manager
     inference_metrics = app_request.app.state.inference_metrics
 
@@ -126,6 +135,7 @@ async def generate_stream(
 
             await request_manager.acquire()
             acquired = True
+            engine = app_request.app.state.engine
 
             for chunk in engine.generate_stream(
                 prompt=request.prompt,
@@ -162,6 +172,13 @@ async def generate_stream(
             yield json.dumps({
                 "type": "error",
                 "error": "Inference queue is full",
+            }) + "\n"
+
+        except ModelSwitchInProgressError:
+
+            yield json.dumps({
+                "type": "error",
+                "error": "The model is being changed; try again shortly",
             }) + "\n"
 
         except TimeoutError:

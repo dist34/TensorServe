@@ -1,5 +1,6 @@
 import { useAuth } from '@/contexts/auth-context';
 import { useCallback } from 'react';
+import { API_BASE_URL } from '@/lib/api-base-url';
 
 interface FetchOptions extends RequestInit {
   data?: unknown;
@@ -37,7 +38,6 @@ interface FetchResponse<T = unknown> {
  */
 export const useApiClient = () => {
   const { token, logout } = useAuth();
-  const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
   const apiCall = useCallback(
     async <T = unknown,>(

@@ -125,8 +125,8 @@ export function TensorServeOrb() {
       const coreRadius = radius * 0.94;
 
       const gradient = ctx.createRadialGradient(
-        centerX - coreRadius * 0.32,
-        centerY - coreRadius * 0.38,
+        centerX,
+        centerY,
         coreRadius * 0.1,
         centerX,
         centerY,

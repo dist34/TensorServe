@@ -15,6 +15,7 @@ import {
 import { Reveal } from "@/components/inferx/home-animations";
 import { TensorServeStarfield } from "@/components/inferx/tensorserve-starfield";
 import { useAuth } from "@/contexts/auth-context";
+import { API_BASE_URL } from "@/lib/api-base-url";
 import { useModelInfo } from "@/lib/hooks/use-model-info";
 
 /* -------------------------------------------------------------------------- */
@@ -163,21 +164,6 @@ const EMPTY_RESULTS: Results = {
 /* -------------------------------------------------------------------------- */
 /* Backend request                                                            */
 /* -------------------------------------------------------------------------- */
-
-const BENCHMARK_API_BASE_URL =
-  (import.meta as ImportMeta & {
-    env: {
-      VITE_API_URL?: string;
-      VITE_API_BASE_URL?: string;
-    };
-  }).env.VITE_API_URL ||
-  (import.meta as ImportMeta & {
-    env: {
-      VITE_API_URL?: string;
-      VITE_API_BASE_URL?: string;
-    };
-  }).env.VITE_API_BASE_URL ||
-  "http://127.0.0.1:8000";
 
 /* -------------------------------------------------------------------------- */
 /* Prompt generation                                                          */
@@ -362,7 +348,7 @@ async function runBenchmark(
   token: string | null,
 ): Promise<BenchmarkResult> {
   const response = await fetch(
-    `${BENCHMARK_API_BASE_URL}/benchmark/`,
+    `${API_BASE_URL}/benchmark/`,
     {
       method: "POST",
 
@@ -490,7 +476,7 @@ async function deleteBenchmarkResult(
   token: string | null,
 ): Promise<void> {
   const response = await fetch(
-    `${BENCHMARK_API_BASE_URL}/benchmark/history/${id}`,
+    `${API_BASE_URL}/benchmark/history/${id}`,
     {
       method: "DELETE",
       headers: {
@@ -1087,7 +1073,7 @@ export default function BenchmarkLabContent() {
   useEffect(() => {
     if (!token) return;
 
-    void fetch(`${BENCHMARK_API_BASE_URL}/benchmark/history`, {
+    void fetch(`${API_BASE_URL}/benchmark/history`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((response) => response.json())
